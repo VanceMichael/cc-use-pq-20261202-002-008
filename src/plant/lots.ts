@@ -7,6 +7,9 @@ import {agreementParties, assertTerms, currentAgreement} from '../commission/agr
 import type {Agreement, AgreementVersion} from '../commission/agreement.js';
 import {approvedArtwork} from '../commission/artwork.js';
 import type {Artwork} from '../commission/artwork.js';
+import {prepareWipUses} from '../chain/consume.js';
+import type {WipUse} from '../chain/handover.js';
+import type {Segment} from '../chain/segment.js';
 
 export interface SourceLot {
   supplier: string;
@@ -28,6 +31,10 @@ export interface Lot extends Entity {
   disposition: 'open' | 'released' | 'rejected';
   release?: {at: Instant; by: string; inspection: string; packagingProof: string};
   rejection?: {at: Instant; by: string; reason: string};
+  /** 分段委托：成品批次所属的分段关系；普通单厂批次没有该字段。 */
+  segmentId?: string;
+  /** 分段委托：本成品批次实际耗用的前厂在制品交接行及当时验收依据快照。 */
+  wipUses?: WipUse[];
 }
 
 export interface PackagingProof extends Entity {
@@ -43,7 +50,7 @@ export interface PackagingProof extends Entity {
   statement: string;
 }
 
-function sourceLots(body: Json): SourceLot[] {
+export function sourceLots(body: Json): SourceLot[] {
   return unique(list(body, 'sources', 200).map(value => {
     const row = object(value);
     return {supplier: id(row, 'supplier'), supplierLot: id(row, 'supplierLot'),
@@ -84,13 +91,33 @@ export function openLot(tx: Unit, body: Json): Lot {
   if (reserved + produced > contract.terms.maxUnits) {
     fail('agreement_capacity', '登记产量超过该委托版本的上限');
   }
+  const segmentId = body.segment === undefined ? undefined : id(body, 'segment');
+  let wipUses: WipUse[] | undefined;
+  if (segmentId) {
+    wipUses = prepareWipUses(tx, {
+      segmentId, uses: body.wipUses, producedAt, backPlant: contract.plant,
+    });
+  }
+  const sources = segmentId && body.sources === undefined ? [] : sourceLots(body);
   const item = tx.insert<Lot>('lot', {
     id: id(body, 'lot'), revision: 1, agreementId, agreementVersion: contract.id, artwork: artwork.id,
     artworkFingerprint: artwork.fingerprint, brand: contract.brand, plant: contract.plant,
-    produced, producedAt, bookedAt: tx.at, sources: sourceLots(body), disposition: 'open',
+    produced, producedAt, bookedAt: tx.at, sources, disposition: 'open',
+    ...(segmentId ? {segmentId, wipUses} : {}),
   });
   tx.audit({kind: 'lot.opened', subject: item.id, orgs: agreementParties(item),
-    detail: {producedAt, produced, contract: contract.id, artwork: artwork.id}});
+    detail: {producedAt, produced, contract: contract.id, artwork: artwork.id,
+      ...(segmentId ? {segment: segmentId, wipUses: wipUses?.map(use => ({
+        handover: use.handover, wip: use.wip, qty: use.qty, evidence: use.evidence.inspection,
+      }))} : {})}});
+  if (segmentId && wipUses) {
+    const segment = tx.require<Segment>('segment', segmentId);
+    tx.audit({kind: 'lot.wip-consumed', subject: item.id,
+      orgs: [item.brand, segment.frontPlant, item.plant],
+      detail: {segment: segmentId, uses: wipUses.map(use => ({
+        handover: use.handover, wip: use.wip, qty: use.qty, inspection: use.evidence.inspection,
+      }))}});
+  }
   return item;
 }
 

@@ -14,6 +14,7 @@ import {dispatchView,stock} from './dispatch.js';
 import type {Dispatch} from './dispatch.js';
 import {activeHolds} from './holds.js';
 import {recallsFor} from './recallScope.js';
+import {chainLotSection} from '../chain/readiness.js';
 
 function qualification(view:View,lot:Lot,at:Instant) {
   try {
@@ -85,6 +86,7 @@ export function traceLot(view:View,actor:Actor,lotId:string,at:Instant) {
     holds:activeHolds(view,lot.id),
     deviations:lotDeviations(view,lot.id),
     recalls:recallsFor(view,lot).map(({id,status})=>({id,status})),
+    ...(lot.segmentId ? {chain: chainLotSection(view, lot, at, actor.org === lot.plant ? lot.plant : undefined)} : {}),
   };
 }
 

@@ -22,6 +22,10 @@ import {cancelDispatch, dispatchStock, dispatchView, fileRecovery, signDispatch,
 import {liftHold, placeHold} from './market/holds.js';
 import {closeRecall, confirmContainment, raiseRecall, recallQueue, recallView} from './market/recall.js';
 import {activity, agreementCapacity, caseDesk, publicLot, traceLot} from './market/trace.js';
+import {createSegment, segmentDesk} from './chain/segment.js';
+import {acceptWip, holdWip, liftWipHold, openWip, recordWipInspection, wipDesk, wipView} from './chain/wip.js';
+import {cancelHandover, confirmHandover, createHandover, handoverDesk, handoverView} from './chain/handover.js';
+import {chainLotDesk, chainWork, segmentReadiness} from './chain/readiness.js';
 
 const routes: Routes = {
   commands: {
@@ -58,6 +62,22 @@ const routes: Routes = {
     'raise-recall': raiseRecall,
     'confirm-containment': confirmContainment,
     'close-recall': closeRecall,
+    'create-segment': createSegment,
+    segment: createSegment,
+    'open-wip': openWip,
+    'open-wip-lot': openWip,
+    'record-wip-inspection': recordWipInspection,
+    'wip-inspection': recordWipInspection,
+    'accept-wip': acceptWip,
+    'confirm-wip': acceptWip,
+    'hold-wip': holdWip,
+    'lift-wip-hold': liftWipHold,
+    'create-handover': createHandover,
+    handover: createHandover,
+    'confirm-handover': confirmHandover,
+    'sign-handover': confirmHandover,
+    'receive-handover': confirmHandover,
+    'cancel-handover': cancelHandover,
   },
   queries: {
     party: (view, actor, key) => partyDetails(view, actor, id({key}, 'key')),
@@ -67,6 +87,18 @@ const routes: Routes = {
     filings: (view, actor, _, _params, now) => filingDesk(view, actor, now),
     compliance: (view, actor, _, _params, now) => complianceDesk(view, actor, now),
     relationship: (view, actor, key) => relationshipEvidence(view, actor, text({key}, 'key')),
+    segments: (view, actor) => segmentDesk(view, actor),
+    segment: (view, actor, key, _params, now) => segmentReadiness(view, actor, id({key}, 'key'), now),
+    chain: (view, actor, key, _params, now) => segmentReadiness(view, actor, id({key}, 'key'), now),
+    wips: (view, actor) => wipDesk(view, actor),
+    wip: (view, actor, key) => wipView(view, actor, id({key}, 'key')),
+    handovers: (view, actor) => handoverDesk(view, actor),
+    handover: (view, actor, key) => handoverView(view, actor, id({key}, 'key')),
+    'chain-lot': (view, actor, key, _params, now) =>
+      chainLotDesk(view, actor, id({key}, 'key'), now),
+    'chain-trace': (view, actor, key, _params, now) =>
+      chainLotDesk(view, actor, id({key}, 'key'), now),
+    'chain-work': (view, actor, _key, _params, now) => chainWork(view, actor, now),
     work: (view, actor, _, _params, now) => caseDesk(view, actor, now),
     lot: (view, actor, key, _, now) => traceLot(view, actor, id({key}, 'key'), now),
     sources: (view, actor, key, params) => lotSources(view, actor, id({key}, 'key'),

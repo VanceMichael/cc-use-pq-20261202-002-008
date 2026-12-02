@@ -1,16 +1,17 @@
 import type {Entity, Unit, View} from '../core/store.js';
 import {canonical} from '../core/store.js';
 import {digest, owns} from '../core/access.js';
-import {boundedTime, fail, id, instant, integer, list, object, text, unique, version} from '../core/input.js';
+import {boundedTime, fail, id, instant, text, version} from '../core/input.js';
 import type {Instant, Json} from '../core/input.js';
 import {agreementParties} from '../commission/agreement.js';
-import type {Metric} from '../commission/agreement.js';
 import {authorities, availableForRelease} from './lots.js';
 import type {Lot, PackagingProof} from './lots.js';
+import {readingsOf} from './readings.js';
+import type {Finding, Reading} from './readings.js';
 import {latestRemedy} from './deviations.js';
+import {assertSegmentRelease} from '../chain/gate.js';
 
-type Reading = {name: string; unit: string; value: number};
-type Finding = {name: string; reason: 'below' | 'above'; actual: number; bound: number};
+export type {Finding, Reading};
 
 export interface Inspection extends Entity {
   lot: string;
@@ -21,30 +22,6 @@ export interface Inspection extends Entity {
   readings: Reading[];
   findings: Finding[];
   fingerprint: string;
-}
-
-function readingsOf(body: Json, metrics: Metric[]): {readings: Reading[]; findings: Finding[]} {
-  const readings = unique(list(body, 'readings', 30).map(value => {
-    const row = object(value);
-    return {name: id(row, 'name'), unit: text(row, 'unit', 30), value: integer(row, 'value', -1_000_000)};
-  }), item => item.name).sort((a, b) => a.name.localeCompare(b.name));
-  if (readings.length !== metrics.length) {
-    fail('inspection_coverage', '检验记录必须对应委托中的全部检验项', 422);
-  }
-  const findings = metrics.flatMap<Finding>(metric => {
-    const value = readings.find(item => item.name === metric.name);
-    if (!value || value.unit !== metric.unit) {
-      fail('inspection_metric', '检验项目或单位与签署的检验口径不符', 422);
-    }
-    if (value.value < metric.minimum) {
-      return [{name: metric.name, reason: 'below', actual: value.value, bound: metric.minimum}];
-    }
-    if (value.value > metric.maximum) {
-      return [{name: metric.name, reason: 'above', actual: value.value, bound: metric.maximum}];
-    }
-    return [];
-  });
-  return {readings, findings};
 }
 
 export function recordInspection(tx: Unit, body: Json): Inspection {
@@ -106,6 +83,9 @@ export function releaseLot(tx: Unit, body: Json): Lot {
   }
   if (remediedAt && proof.witnessedAt < remediedAt) {
     fail('packaging_before_remedy', '整改后需要再次确认实贴和清点');
+  }
+  if (lot.segmentId) {
+    assertSegmentRelease(tx, lot);
   }
   const release = {at: tx.at, by: tx.actor.id, inspection: inspection.id, packagingProof: proof.id};
   const next = tx.change('lot', lot, {disposition: 'released', release});
